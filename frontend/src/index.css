@@ -1,0 +1,9 @@
+*:where(:not(dialog, canvas, iframe, img, svg, video):not(svg *, symbol *)) {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Roboto', 'Helvetica', 'Arial', sans-serif;
+  background: #f5f5f5;
+}
