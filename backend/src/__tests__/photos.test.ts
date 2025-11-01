@@ -1,21 +1,22 @@
-'use strict';
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
+import request from 'supertest';
+import type { Express } from 'express';
+import type { PathsConfig } from '../config';
+import { ScreenColorMode } from '../types/domain';
 
-const fs = require('fs/promises');
-const os = require('os');
-const path = require('path');
-const request = require('supertest');
-
-let app;
-let tempRoot;
-let paths;
-let ensureStorage;
-let sampleImagePath;
+let app: Express;
+let tempRoot: string;
+let paths: PathsConfig;
+let ensureStorage: () => void;
+let sampleImagePath: string;
 
 const framePayload = {
   name: 'Kitchen Frame',
   description: 'Test frame',
   resolution: { width: 400, height: 300 },
-  supportedColors: ['black', 'white']
+  colorMode: ScreenColorMode.BlackAndWhite
 };
 
 describe('Photos API', () => {
@@ -26,9 +27,6 @@ describe('Photos API', () => {
 
     jest.resetModules();
 
-    ({ ensureStorage } = require('../bootstrap/ensureStorage'));
-    ensureStorage();
-
     sampleImagePath = path.join(tempRoot, 'sample.png');
     const sampleImageBuffer = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABAgEAj1iKsQAAAABJRU5ErkJggg==',
@@ -36,10 +34,18 @@ describe('Photos API', () => {
     );
     await fs.writeFile(sampleImagePath, sampleImageBuffer);
 
-    const createApp = require('../app');
-    app = createApp();
+    const configModule = await import('../config');
+    paths = configModule.paths;
 
-    ({ paths } = require('../config'));
+    ({ ensureStorage } = await import('../bootstrap/ensureStorage'));
+    ensureStorage();
+
+    const appModule = await import('../app');
+    const createApp = appModule.createApp ?? appModule.default;
+    if (!createApp) {
+      throw new Error('createApp factory not found');
+    }
+    app = createApp();
   });
 
   afterEach(async () => {
@@ -60,9 +66,7 @@ describe('Photos API', () => {
   });
 
   async function uploadPhoto() {
-    const response = await request(app)
-      .post('/api/photos')
-      .attach('file', sampleImagePath);
+    const response = await request(app).post('/api/photos').attach('file', sampleImagePath);
     expect(response.status).toBe(201);
     return response.body.data;
   }

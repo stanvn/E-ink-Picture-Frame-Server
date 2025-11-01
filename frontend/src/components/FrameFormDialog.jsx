@@ -14,23 +14,14 @@ import {
   Select,
   TextField
 } from '@mui/material';
-
-const COLOR_PRESETS = [
-  {
-    id: 'black-white',
-    label: 'Black & White',
-    colors: ['black', 'white']
-  }
-];
-
-const DEFAULT_COLOR_PRESET = COLOR_PRESETS[0];
+import { COLOR_MODE_OPTIONS, DEFAULT_COLOR_MODE } from '../constants/colorModes';
 
 const defaultValues = {
   name: '',
   description: '',
   width: '',
   height: '',
-  supportedColors: DEFAULT_COLOR_PRESET.id
+  colorMode: DEFAULT_COLOR_MODE
 };
 
 function normalizeInitialValues(initialValues) {
@@ -46,19 +37,20 @@ function normalizeInitialValues(initialValues) {
     )
   );
 
-  const matchedPreset =
-    COLOR_PRESETS.find(
-      (preset) =>
-        preset.colors.length === normalizedColors.length &&
-        preset.colors.every((color) => normalizedColors.includes(color))
-    ) || DEFAULT_COLOR_PRESET;
+  const matchedMode =
+    (typeof initialValues.colorMode === 'string' &&
+      COLOR_MODE_OPTIONS.find((option) => option.id === initialValues.colorMode)?.id) ||
+    (normalizedColors.length === 2 && normalizedColors.includes('black') && normalizedColors.includes('white')
+      ? 'black-white'
+      : null) ||
+    DEFAULT_COLOR_MODE;
 
   return {
     name: initialValues.name ?? '',
     description: initialValues.description ?? '',
     width: initialValues.resolution?.width ?? '',
     height: initialValues.resolution?.height ?? '',
-    supportedColors: matchedPreset.id
+    colorMode: matchedMode
   };
 }
 
@@ -104,8 +96,6 @@ export function FrameFormDialog({ open, title, onClose, onSubmit, initialValues,
       nextErrors.height = 'Height must be a positive number';
     }
 
-    const selectedPreset = COLOR_PRESETS.find((preset) => preset.id === formState.supportedColors) || DEFAULT_COLOR_PRESET;
-
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -117,7 +107,7 @@ export function FrameFormDialog({ open, title, onClose, onSubmit, initialValues,
       name: formState.name.trim(),
       description: formState.description.trim() ? formState.description.trim() : null,
       resolution: { width: Math.round(widthValue), height: Math.round(heightValue) },
-      supportedColors: [...selectedPreset.colors]
+      colorMode: formState.colorMode
     };
 
     await onSubmit(payload);
@@ -182,18 +172,18 @@ export function FrameFormDialog({ open, title, onClose, onSubmit, initialValues,
             </Grid>
             <Grid item xs={12}>
               <FormControl fullWidth>
-                <InputLabel id="supported-colors-label">Supported colors</InputLabel>
+                <InputLabel id="color-mode-label">Color mode</InputLabel>
                 <Select
-                  labelId="supported-colors-label"
-                  label="Supported colors"
-                  name="supportedColors"
-                  value={formState.supportedColors}
+                  labelId="color-mode-label"
+                  label="Color mode"
+                  name="colorMode"
+                  value={formState.colorMode}
                   onChange={handleChange}
-                  disabled={COLOR_PRESETS.length === 1}
+                  disabled={COLOR_MODE_OPTIONS.length === 1}
                 >
-                  {COLOR_PRESETS.map((preset) => (
-                    <MenuItem key={preset.id} value={preset.id}>
-                      {preset.label}
+                  {COLOR_MODE_OPTIONS.map((option) => (
+                    <MenuItem key={option.id} value={option.id}>
+                      {option.label}
                     </MenuItem>
                   ))}
                 </Select>
@@ -226,7 +216,7 @@ FrameFormDialog.propTypes = {
       width: PropTypes.number,
       height: PropTypes.number
     }),
-    supportedColors: PropTypes.arrayOf(PropTypes.string)
+    colorMode: PropTypes.string
   }),
   isSubmitting: PropTypes.bool
 };

@@ -1,53 +1,68 @@
-'use strict';
+import { RequestHandler } from 'express';
+import * as frameService from '../services/frameService';
+import { FrameCreatePayload, FrameUpdatePayload } from '../types/domain';
 
-const frameService = require('../services/frameService');
+type FrameParams = { id: string };
+type FrameNameParams = { name: string };
 
-async function listFrames(req, res, next) {
+export const listFrames: RequestHandler = async (_req, res, next): Promise<void> => {
   try {
     const frames = await frameService.listFrames();
     res.json({ data: frames });
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function getFrame(req, res, next) {
+export const getFrame: RequestHandler<FrameParams> = async (req, res, next): Promise<void> => {
   try {
     const frame = await frameService.getFrameById(req.params.id);
     res.json({ data: frame });
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function createFrame(req, res, next) {
+export const createFrame: RequestHandler<unknown, unknown, FrameCreatePayload> = async (
+  req,
+  res,
+  next
+): Promise<void> => {
   try {
     const frame = await frameService.createFrame(req.body);
     res.status(201).json({ data: frame });
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function updateFrame(req, res, next) {
+export const updateFrame: RequestHandler<FrameParams, unknown, FrameUpdatePayload> = async (
+  req,
+  res,
+  next
+): Promise<void> => {
   try {
     const frame = await frameService.updateFrame(req.params.id, req.body);
     res.json({ data: frame });
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function deleteFrame(req, res, next) {
+export const deleteFrame: RequestHandler<FrameParams> = async (req, res, next): Promise<void> => {
   try {
     await frameService.deleteFrame(req.params.id);
     res.status(204).send();
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function getFramePhotoByName(req, res, next) {
+export const getFramePhotoByName: RequestHandler<FrameNameParams> = async (
+  req,
+  res,
+  next
+): Promise<void> => {
   try {
     const photoPath = await frameService.getFramePhotoPathByName(req.params.name);
     res.sendFile(photoPath, (sendError) => {
@@ -58,13 +73,4 @@ async function getFramePhotoByName(req, res, next) {
   } catch (error) {
     next(error);
   }
-}
-
-module.exports = {
-  listFrames,
-  getFrame,
-  createFrame,
-  updateFrame,
-  deleteFrame,
-  getFramePhotoByName
 };

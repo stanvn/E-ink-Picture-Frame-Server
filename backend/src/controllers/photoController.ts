@@ -1,61 +1,54 @@
-'use strict';
+import { Request, Response, NextFunction, RequestHandler } from 'express';
+import * as photoService from '../services/photoService';
 
-const photoService = require('../services/photoService');
+type PhotoParams = { id: string };
 
-async function listPhotos(req, res, next) {
+export const listPhotos: RequestHandler = async (_req, res, next): Promise<void> => {
   try {
     const photos = await photoService.listPhotos();
     res.json({ data: photos });
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function getPhoto(req, res, next) {
+export const getPhoto: RequestHandler<PhotoParams> = async (req, res, next): Promise<void> => {
   try {
     const photo = await photoService.getPhotoById(req.params.id);
     res.json({ data: photo });
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function uploadPhoto(req, res, next) {
+export const uploadPhoto: RequestHandler = async (req, res, next): Promise<void> => {
   try {
     const photo = await photoService.createPhoto(req.file);
     res.status(201).json({ data: photo });
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function deletePhoto(req, res, next) {
+export const deletePhoto: RequestHandler<PhotoParams> = async (req, res, next): Promise<void> => {
   try {
     await photoService.deletePhoto(req.params.id);
     res.status(204).send();
   } catch (error) {
     next(error);
   }
-}
+};
 
-async function downloadOriginal(req, res, next) {
+export const downloadOriginal: RequestHandler<PhotoParams> = async (req, res, next): Promise<void> => {
   try {
     const photo = await photoService.getRawPhotoById(req.params.id);
     const absolutePath = photoService.resolveOriginalPath(photo);
-    res.sendFile(absolutePath, (error) => {
-      if (error) {
-        next(error);
+    res.sendFile(absolutePath, (sendError) => {
+      if (sendError) {
+        next(sendError);
       }
     });
   } catch (error) {
     next(error);
   }
-}
-
-module.exports = {
-  listPhotos,
-  getPhoto,
-  uploadPhoto,
-  deletePhoto,
-  downloadOriginal
 };

@@ -1,20 +1,17 @@
 [
   {
-    "id": "4a8d37c6-e3ab-4c6b-8ea5-5c9db926fcad",
+    "id": "dcc5d8ac-e8b6-44c6-806f-b6c6c8daac65",
     "name": "test",
     "description": null,
     "resolution": {
       "width": 800,
       "height": 480
     },
-    "supportedColors": [
-      "black",
-      "white"
-    ],
+    "colorMode": "black-white",
     "assignedPhotoId": "9b995ed8-f84f-4d00-bd0a-fc4aef837752",
     "cropSettings": null,
-    "convertedPhotoPath": "converted/4a8d37c6-e3ab-4c6b-8ea5-5c9db926fcad-9b995ed8-f84f-4d00-bd0a-fc4aef837752.bmp",
-    "createdAt": "2025-10-31T15:14:57.499Z",
-    "updatedAt": "2025-10-31T15:32:45.990Z"
+    "convertedPhotoPath": "converted/dcc5d8ac-e8b6-44c6-806f-b6c6c8daac65-9b995ed8-f84f-4d00-bd0a-fc4aef837752.bmp",
+    "createdAt": "2025-11-01T09:05:34.446Z",
+    "updatedAt": "2025-11-01T09:05:41.576Z"
   }
 ]

@@ -1,29 +1,39 @@
-'use strict';
+import fs from 'fs/promises';
+import path from 'path';
+import imagemagick from 'imagemagick';
+import { paths } from '../config';
+import { AppError } from '../errors';
+import { findPresetByMode } from '../constants/frameColorPresets';
+import { CropSettings, Frame, Photo, ScreenColorMode } from '../types/domain';
 
-const fs = require('fs/promises');
-const path = require('path');
-const imagemagick = require('imagemagick');
-const { paths } = require('../config');
-const { AppError } = require('../errors');
-
-async function ensureDirectory(dirPath) {
+async function ensureDirectory(dirPath: string): Promise<void> {
   await fs.mkdir(dirPath, { recursive: true });
 }
 
-function buildTargetRelativePath(frameId, photoId) {
+export function buildTargetRelativePath(frameId: string, photoId: string): string {
   return path.join('converted', `${frameId}-${photoId}.bmp`);
 }
 
-function isBlackAndWhiteFrame(frame) {
-  if (!Array.isArray(frame.supportedColors)) {
-    return false;
-  }
-  const normalized = frame.supportedColors.map((color) => (typeof color === 'string' ? color.toLowerCase() : ''));
-  return normalized.length === 2 && normalized.includes('black') && normalized.includes('white');
+function isBlackAndWhiteFrame(frame: Frame): boolean {
+  return frame.colorMode === ScreenColorMode.BlackAndWhite;
 }
 
-async function convertWithImageMagick(sourcePath, targetPath, frame, cropSettings = null) {
-  const args = [sourcePath];
+function getColorCount(frame: Frame): number | null {
+  const preset = findPresetByMode(frame.colorMode);
+  if (!preset || preset.colors.length === 0) {
+    return null;
+  }
+
+  return Math.max(1, Math.min(preset.colors.length, 16));
+}
+
+async function convertWithImageMagick(
+  sourcePath: string,
+  targetPath: string,
+  frame: Frame,
+  cropSettings: CropSettings | null = null
+): Promise<void> {
+  const args: string[] = [sourcePath];
 
   if (cropSettings) {
     const cropGeometry = `${cropSettings.width}x${cropSettings.height}+${cropSettings.x}+${cropSettings.y}`;
@@ -32,7 +42,6 @@ async function convertWithImageMagick(sourcePath, targetPath, frame, cropSetting
 
   const resizeArgs = ['-resize', `${frame.resolution.width}x${frame.resolution.height}!`];
   const isBlackAndWhite = isBlackAndWhiteFrame(frame);
-
   const bmpArgs = ['-define', 'bmp:format=bmp3'];
 
   if (isBlackAndWhite) {
@@ -53,29 +62,38 @@ async function convertWithImageMagick(sourcePath, targetPath, frame, cropSetting
   } else {
     args.push(...resizeArgs, '-type', 'TrueColor', ...bmpArgs);
 
-    if (frame.supportedColors && frame.supportedColors.length > 0) {
-      const colorCount = Math.max(1, Math.min(frame.supportedColors.length, 16));
+    const colorCount = getColorCount(frame);
+    if (colorCount !== null) {
       args.push('-colors', String(colorCount));
     }
   }
 
   args.push(targetPath);
 
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     imagemagick.convert(args, (error) => {
       if (error) {
-        return reject(error);
+        reject(error);
+        return;
       }
       resolve();
     });
   });
 }
 
-async function copyConversion(sourcePath, targetPath) {
+async function copyConversion(sourcePath: string, targetPath: string): Promise<void> {
   await fs.copyFile(sourcePath, targetPath);
 }
 
-async function convertPhotoForFrame(photo, frame, options = {}) {
+interface ConversionOptions {
+  cropSettings?: CropSettings | null;
+}
+
+export async function convertPhotoForFrame(
+  photo: Photo,
+  frame: Frame,
+  options: ConversionOptions = {}
+): Promise<string> {
   if (!frame.resolution || !frame.resolution.width || !frame.resolution.height) {
     throw new AppError('Frame requires a valid resolution before assigning a photo', 400);
   }
@@ -86,7 +104,7 @@ async function convertPhotoForFrame(photo, frame, options = {}) {
 
   await ensureDirectory(path.dirname(targetPath));
 
-  const cropSettings = options.cropSettings || null;
+  const cropSettings = options.cropSettings ?? null;
 
   try {
     if (process.env.NODE_ENV === 'test' || process.env.SKIP_IMAGEMAGICK === '1') {
@@ -95,28 +113,25 @@ async function convertPhotoForFrame(photo, frame, options = {}) {
       await convertWithImageMagick(sourcePath, targetPath, frame, cropSettings);
     }
   } catch (error) {
-    throw new AppError('Failed to convert photo for frame', 500, { message: error.message });
+    const details = error instanceof Error ? { message: error.message } : undefined;
+    throw new AppError('Failed to convert photo for frame', 500, details);
   }
 
   return targetRelative;
 }
 
-async function removeConvertedAsset(relativePath) {
+export async function removeConvertedAsset(relativePath: string | null): Promise<void> {
   if (!relativePath) {
     return;
   }
+
   const absolutePath = path.resolve(paths.assetsDir, relativePath);
   try {
     await fs.unlink(absolutePath);
   } catch (error) {
-    if (error.code !== 'ENOENT') {
+    const nodeError = error as NodeJS.ErrnoException;
+    if (nodeError.code !== 'ENOENT') {
       throw error;
     }
   }
 }
-
-module.exports = {
-  convertPhotoForFrame,
-  removeConvertedAsset,
-  buildTargetRelativePath
-};

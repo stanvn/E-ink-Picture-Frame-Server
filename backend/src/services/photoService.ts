@@ -1,31 +1,30 @@
-'use strict';
+import fs from 'fs/promises';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import sizeOf from 'image-size';
+import { AppError } from '../errors';
+import * as photoRepository from '../repositories/photoRepository';
+import * as frameRepository from '../repositories/frameRepository';
+import { paths } from '../config';
+import { removeConvertedAsset } from './conversionService';
+import { Photo, PhotoDerived } from '../types/domain';
 
-const fs = require('fs/promises');
-const path = require('path');
-const { randomUUID } = require('crypto');
-const sizeOf = require('image-size');
-const { AppError } = require('../errors');
-const photoRepository = require('../repositories/photoRepository');
-const frameRepository = require('../repositories/frameRepository');
-const { paths } = require('../config');
-const { removeConvertedAsset } = require('./conversionService');
-
-function withDerivedFields(photo) {
+function withDerivedFields(photo: Photo): PhotoDerived {
   return {
     ...photo,
     downloadUrl: `/api/photos/${photo.id}/original`
   };
 }
 
-async function listPhotos() {
+export async function listPhotos(): Promise<PhotoDerived[]> {
   const photos = await photoRepository.getAll();
   return photos
     .slice()
-    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
     .map(withDerivedFields);
 }
 
-async function getPhotoById(id) {
+export async function getPhotoById(id: string): Promise<PhotoDerived> {
   const photos = await photoRepository.getAll();
   const photo = photos.find((item) => item.id === id);
   if (!photo) {
@@ -34,7 +33,7 @@ async function getPhotoById(id) {
   return withDerivedFields(photo);
 }
 
-async function getRawPhotoById(id) {
+export async function getRawPhotoById(id: string): Promise<Photo> {
   const photos = await photoRepository.getAll();
   const photo = photos.find((item) => item.id === id);
   if (!photo) {
@@ -43,23 +42,28 @@ async function getRawPhotoById(id) {
   return photo;
 }
 
-async function persistPhotos(photos) {
+async function persistPhotos(photos: Photo[]): Promise<void> {
   await photoRepository.saveAll(photos);
 }
 
-function extractDimensions(filePath) {
+interface Dimensions {
+  width: number | null;
+  height: number | null;
+}
+
+function extractDimensions(filePath: string): Dimensions {
   try {
-    const dimensions = sizeOf(filePath);
+  const dimensions = sizeOf(filePath);
     return {
-      width: dimensions.width || null,
-      height: dimensions.height || null
+      width: typeof dimensions.width === 'number' ? dimensions.width : null,
+      height: typeof dimensions.height === 'number' ? dimensions.height : null
     };
   } catch (error) {
     return { width: null, height: null };
   }
 }
 
-async function createPhoto(file) {
+export async function createPhoto(file: Express.Multer.File | undefined): Promise<PhotoDerived> {
   if (!file) {
     throw new AppError('Photo upload requires a file', 400);
   }
@@ -70,7 +74,7 @@ async function createPhoto(file) {
   const dimensions = extractDimensions(storedPath);
   const now = new Date().toISOString();
 
-  const photo = {
+  const photo: Photo = {
     id: randomUUID(),
     originalFilename: file.originalname,
     storedFilename,
@@ -89,7 +93,7 @@ async function createPhoto(file) {
   return withDerivedFields(photo);
 }
 
-async function deletePhoto(id) {
+export async function deletePhoto(id: string): Promise<void> {
   const photos = await photoRepository.getAll();
   const index = photos.findIndex((item) => item.id === id);
 
@@ -104,7 +108,8 @@ async function deletePhoto(id) {
   try {
     await fs.unlink(storedPath);
   } catch (error) {
-    if (error.code !== 'ENOENT') {
+    const nodeError = error as NodeJS.ErrnoException;
+    if (nodeError.code !== 'ENOENT') {
       throw error;
     }
   }
@@ -112,7 +117,7 @@ async function deletePhoto(id) {
   await detachPhotoFromFrames(photo.id);
 }
 
-async function detachPhotoFromFrames(photoId) {
+async function detachPhotoFromFrames(photoId: string): Promise<void> {
   const frames = await frameRepository.getAll();
   let mutated = false;
 
@@ -133,15 +138,6 @@ async function detachPhotoFromFrames(photoId) {
   }
 }
 
-function resolveOriginalPath(photo) {
+export function resolveOriginalPath(photo: Photo): string {
   return path.join(paths.originalAssetsDir, photo.storedFilename);
 }
-
-module.exports = {
-  listPhotos,
-  getPhotoById,
-  getRawPhotoById,
-  createPhoto,
-  deletePhoto,
-  resolveOriginalPath
-};

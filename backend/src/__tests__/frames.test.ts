@@ -1,22 +1,23 @@
-'use strict';
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
+import request from 'supertest';
+import type { Express } from 'express';
+import type { PathsConfig } from '../config';
+import { ScreenColorMode } from '../types/domain';
 
-const fs = require('fs/promises');
-const os = require('os');
-const path = require('path');
-const request = require('supertest');
-
-let app;
-let tempRoot;
-let framesFile;
-let paths;
-let ensureStorage;
-let sampleImagePath;
+let app: Express;
+let tempRoot: string;
+let framesFile: string;
+let paths: PathsConfig;
+let ensureStorage: () => void;
+let sampleImagePath: string;
 
 const basePayload = {
   name: 'Living Room Frame',
   description: 'Main display',
   resolution: { width: 800, height: 600 },
-  supportedColors: ['black', 'white']
+  colorMode: ScreenColorMode.BlackAndWhite
 };
 
 describe('Frames API', () => {
@@ -27,9 +28,6 @@ describe('Frames API', () => {
 
     jest.resetModules();
 
-    ({ ensureStorage } = require('../bootstrap/ensureStorage'));
-    ensureStorage();
-
     sampleImagePath = path.join(tempRoot, 'sample.png');
     const sampleImageBuffer = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGD4DwABAgEAj1iKsQAAAABJRU5ErkJggg==',
@@ -37,14 +35,34 @@ describe('Frames API', () => {
     );
     await fs.writeFile(sampleImagePath, sampleImageBuffer);
 
-    const createApp = require('../app');
-    app = createApp();
+    const configModule = await import('../config');
+    paths = configModule.paths;
+  // eslint-disable-next-line no-console
+  console.log('frames test paths', paths);
 
-    ({ paths } = require('../config'));
-    framesFile = paths.framesFile;
+    try {
+      ({ ensureStorage } = await import('../bootstrap/ensureStorage'));
+      ensureStorage();
+
+      const appModule = await import('../app');
+      const createApp = appModule.createApp ?? appModule.default;
+      if (!createApp) {
+        throw new Error('createApp factory not found');
+      }
+      app = createApp();
+      framesFile = paths.framesFile;
+      // eslint-disable-next-line no-console
+      console.log('framesFile assigned', framesFile);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('beforeAll error', error);
+      throw error;
+    }
   });
 
   afterEach(async () => {
+    // eslint-disable-next-line no-console
+    console.log('framesFile in afterEach', framesFile);
     await fs.writeFile(framesFile, '[]\n', 'utf-8');
     await fs.writeFile(paths.photosFile, '[]\n', 'utf-8');
     await fs.rm(paths.originalAssetsDir, { recursive: true, force: true });
@@ -61,7 +79,7 @@ describe('Frames API', () => {
     }
   });
 
-  async function createFrame(overrides = {}) {
+  async function createFrame(overrides: Partial<typeof basePayload> = {}) {
     const payload = { ...basePayload, ...overrides };
     const response = await request(app).post('/api/frames').send(payload);
     expect(response.status).toBe(201);
@@ -69,9 +87,7 @@ describe('Frames API', () => {
   }
 
   async function uploadSamplePhoto() {
-    const response = await request(app)
-      .post('/api/photos')
-      .attach('file', sampleImagePath);
+    const response = await request(app).post('/api/photos').attach('file', sampleImagePath);
     expect(response.status).toBe(201);
     return response.body.data;
   }
@@ -84,7 +100,7 @@ describe('Frames API', () => {
       name: basePayload.name,
       description: basePayload.description,
       resolution: basePayload.resolution,
-      supportedColors: basePayload.supportedColors,
+  colorMode: basePayload.colorMode,
       assignedPhotoId: null,
       cropSettings: null,
       convertedPhotoPath: null,
@@ -141,7 +157,7 @@ describe('Frames API', () => {
     const created = await createFrame();
     const updatePayload = {
       description: 'Updated description',
-      supportedColors: ['black', 'white']
+      colorMode: ScreenColorMode.BlackAndWhite
     };
 
     const response = await request(app)
@@ -151,7 +167,7 @@ describe('Frames API', () => {
     expect(response.status).toBe(200);
     expect(response.body.data).toMatchObject({
       description: updatePayload.description,
-      supportedColors: updatePayload.supportedColors,
+      colorMode: updatePayload.colorMode,
       hasConvertedPhoto: false
     });
     expect(new Date(response.body.data.updatedAt).getTime()).toBeGreaterThan(
@@ -205,7 +221,7 @@ describe('Frames API', () => {
     expect(assignResponse.body.data.assignedPhotoId).toBe(photo.id);
     expect(assignResponse.body.data.hasConvertedPhoto).toBe(true);
 
-  const expectedRelativePath = path.join('converted', `${frame.id}-${photo.id}.bmp`);
+    const expectedRelativePath = path.join('converted', `${frame.id}-${photo.id}.bmp`);
     expect(assignResponse.body.data.convertedPhotoPath).toBe(expectedRelativePath);
 
     const convertedAbsolutePath = path.join(paths.assetsDir, expectedRelativePath);
@@ -259,9 +275,11 @@ describe('Frames API', () => {
     expect(assignResponse.body.data.convertedPhotoPath).toBeTruthy();
     expect(assignResponse.body.data.hasConvertedPhoto).toBe(true);
 
-  const photoResponse = await request(app).get(`/api/frames/${encodeURIComponent(frame.name)}/photo`);
+    const photoResponse = await request(app).get(
+      `/api/frames/${encodeURIComponent(frame.name)}/photo`
+    );
     expect(photoResponse.status).toBe(200);
-  expect(photoResponse.headers['content-type']).toBe('image/bmp');
+    expect(photoResponse.headers['content-type']).toBe('image/bmp');
     expect(photoResponse.body.length).toBeGreaterThan(0);
   });
 });

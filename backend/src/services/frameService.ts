@@ -1,101 +1,119 @@
-'use strict';
+import fs from 'fs/promises';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import sizeOf from 'image-size';
+import { AppError } from '../errors';
+import * as frameRepository from '../repositories/frameRepository';
+import { paths } from '../config';
+import * as photoService from './photoService';
+import { FRAME_COLOR_PRESETS, DEFAULT_FRAME_COLOR_MODE, findPresetByMode } from '../constants/frameColorPresets';
+import {
+  convertPhotoForFrame,
+  removeConvertedAsset,
+  buildTargetRelativePath
+} from './conversionService';
+import {
+  CropSettings,
+  Frame,
+  FrameCreatePayload,
+  FrameDerived,
+  FrameUpdatePayload,
+  ScreenColorMode
+} from '../types/domain';
 
-const fs = require('fs/promises');
-const path = require('path');
-const { randomUUID } = require('crypto');
-const sizeOf = require('image-size');
-const { AppError } = require('../errors');
-const frameRepository = require('../repositories/frameRepository');
-const { paths } = require('../config');
-const photoService = require('./photoService');
-const {
-  FRAME_COLOR_PRESETS,
-  DEFAULT_FRAME_COLOR_PRESET,
-  findPresetByColors
-} = require('../constants/frameColorPresets');
-const { convertPhotoForFrame, removeConvertedAsset, buildTargetRelativePath } = require('./conversionService');
-
-function normalizeDescription(value) {
-  if (value === undefined) {
-    return undefined;
-  }
+function normalizeDescription(value: unknown): string | null {
   if (value === null) {
     return null;
   }
+
+  if (typeof value !== 'string') {
+    throw new AppError('Description must be a string', 400);
+  }
+
   const trimmed = value.trim();
   return trimmed.length ? trimmed : null;
 }
 
-function normalizeSupportedColors(values) {
-  if (values === undefined) {
-    return undefined;
-  }
-
-  if (!Array.isArray(values)) {
-    throw new AppError('Supported colors must be provided as an array', 400);
-  }
-
-  const preset = findPresetByColors(values);
-
-  if (!preset) {
-    const supportedNames = FRAME_COLOR_PRESETS.map((item) => item.label).join(', ');
-    throw new AppError(`Unsupported color palette. Choose one of: ${supportedNames}`, 400);
-  }
-
-  return [...preset.colors];
-}
-
-function sanitizeCropSettings(value) {
+function normalizeColorMode(value: unknown): ScreenColorMode | undefined {
   if (value === undefined) {
     return undefined;
   }
+
+  if (typeof value !== 'string') {
+    throw new AppError('Color mode must be provided as a string', 400);
+  }
+
+  const preset = findPresetByMode(value);
+  if (!preset) {
+    const supportedNames = FRAME_COLOR_PRESETS.map((item) => item.label).join(', ');
+    throw new AppError(`Unsupported color mode. Choose one of: ${supportedNames}`, 400);
+  }
+
+  return preset.id;
+}
+
+function sanitizeCropSettings(value: unknown): CropSettings | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
   if (value === null) {
     return null;
   }
-  if (typeof value !== 'object') {
+
+  if (typeof value !== 'object' || value === null) {
     throw new AppError('Invalid crop settings payload', 400);
   }
 
-  const { x, y, width, height } = value;
-  const numbers = [x, y, width, height].every((num) => Number.isFinite(num));
+  const { x, y, width, height } = value as Partial<CropSettings>;
+  const numbers = [x, y, width, height].every((num) => typeof num === 'number' && Number.isFinite(num));
 
-  if (!numbers || width <= 0 || height <= 0 || x < 0 || y < 0) {
+  if (!numbers || !width || !height || width <= 0 || height <= 0 || (x ?? -1) < 0 || (y ?? -1) < 0) {
     throw new AppError('Invalid crop settings values', 400);
   }
 
   return {
-    x: Math.round(x),
-    y: Math.round(y),
+    x: Math.round(x!),
+    y: Math.round(y!),
     width: Math.round(width),
     height: Math.round(height)
   };
 }
 
-function applySanitizedValues(target, payload) {
+function applySanitizedValues(target: Frame, payload: Partial<FrameCreatePayload>): void {
   if (payload.name !== undefined) {
+    if (typeof payload.name !== 'string') {
+      throw new AppError('Name must be a string', 400);
+    }
     target.name = payload.name.trim();
   }
+
   if (payload.description !== undefined) {
     target.description = normalizeDescription(payload.description);
   }
+
   if (payload.resolution !== undefined) {
-    target.resolution = {
-      width: payload.resolution.width,
-      height: payload.resolution.height
-    };
+    const { width, height } = payload.resolution;
+    target.resolution = { width, height };
   }
-  if (payload.supportedColors !== undefined) {
-    target.supportedColors = normalizeSupportedColors(payload.supportedColors);
+
+  if (payload.colorMode !== undefined) {
+    const colorMode = normalizeColorMode(payload.colorMode);
+    if (colorMode) {
+      target.colorMode = colorMode;
+    }
   }
+
   if (payload.assignedPhotoId !== undefined) {
     target.assignedPhotoId = payload.assignedPhotoId === null ? null : payload.assignedPhotoId;
   }
+
   if (payload.cropSettings !== undefined) {
-    target.cropSettings = sanitizeCropSettings(payload.cropSettings);
+    target.cropSettings = sanitizeCropSettings(payload.cropSettings) ?? null;
   }
 }
 
-function withDerivedFields(frame) {
+function withDerivedFields(frame: Frame): FrameDerived {
   const encodedName = encodeURIComponent(frame.name);
   return {
     ...frame,
@@ -104,15 +122,18 @@ function withDerivedFields(frame) {
   };
 }
 
-async function listFrames() {
+function parseDate(value: string | undefined): number {
+  const timestamp = value ? new Date(value).getTime() : 0;
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+export async function listFrames(): Promise<FrameDerived[]> {
   const frames = await frameRepository.getAll();
-  const ordered = frames
-    .slice()
-    .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  const ordered = frames.slice().sort((a, b) => parseDate(b.createdAt) - parseDate(a.createdAt));
   return ordered.map(withDerivedFields);
 }
 
-async function getFrameById(id) {
+export async function getFrameById(id: string): Promise<FrameDerived> {
   const frames = await frameRepository.getAll();
   const frame = frames.find((item) => item.id === id);
   if (!frame) {
@@ -121,8 +142,12 @@ async function getFrameById(id) {
   return withDerivedFields(frame);
 }
 
-async function createFrame(payload) {
+export async function createFrame(payload: FrameCreatePayload): Promise<FrameDerived> {
   const frames = await frameRepository.getAll();
+
+  if (typeof payload.name !== 'string') {
+    throw new AppError('Frame name is required', 400);
+  }
 
   const normalizedName = payload.name.trim().toLowerCase();
   const duplicate = frames.find((item) => item.name && item.name.trim().toLowerCase() === normalizedName);
@@ -131,12 +156,12 @@ async function createFrame(payload) {
   }
 
   const now = new Date().toISOString();
-  const frame = {
+  const frame: Frame = {
     id: randomUUID(),
     name: payload.name,
     description: null,
     resolution: payload.resolution,
-  supportedColors: [...DEFAULT_FRAME_COLOR_PRESET.colors],
+    colorMode: DEFAULT_FRAME_COLOR_MODE,
     assignedPhotoId: payload.assignedPhotoId ?? null,
     cropSettings: null,
     convertedPhotoPath: null,
@@ -157,7 +182,7 @@ async function createFrame(payload) {
   return withDerivedFields(frame);
 }
 
-async function updateFrame(id, payload) {
+export async function updateFrame(id: string, payload: FrameUpdatePayload): Promise<FrameDerived> {
   const frames = await frameRepository.getAll();
   const index = frames.findIndex((item) => item.id === id);
 
@@ -171,6 +196,9 @@ async function updateFrame(id, payload) {
   const previousCropSettings = current.cropSettings ? { ...current.cropSettings } : null;
 
   if (payload.name !== undefined) {
+    if (typeof payload.name !== 'string') {
+      throw new AppError('Name must be a string', 400);
+    }
     const nextName = payload.name.trim().toLowerCase();
     const duplicate = frames.find(
       (item) => item.id !== current.id && item.name && item.name.trim().toLowerCase() === nextName
@@ -183,43 +211,29 @@ async function updateFrame(id, payload) {
   applySanitizedValues(current, payload);
   current.updatedAt = new Date().toISOString();
 
-  // Validate crop settings against photo bounds before any sync logic
   if (current.cropSettings && current.assignedPhotoId) {
-    const photo = await photoService.getRawPhotoById(current.assignedPhotoId);
-    let photoWidth;
-    let photoHeight;
-
-    try {
-      const originalPath = photoService.resolveOriginalPath(photo);
-      const dimensions = sizeOf(originalPath);
-      photoWidth = Number.isFinite(dimensions.width) ? dimensions.width : null;
-      photoHeight = Number.isFinite(dimensions.height) ? dimensions.height : null;
-    } catch (error) {
-      throw new AppError('Unable to determine photo dimensions for cropping', 400);
-    }
-
-    if (photoWidth === null || photoHeight === null) {
-      throw new AppError('Unable to determine photo dimensions for cropping', 400);
-    }
-
-    const { x, y, width, height } = current.cropSettings;
-    if (x + width > photoWidth || y + height > photoHeight) {
-      throw new AppError('Crop area exceeds photo bounds', 400);
-    }
+    await assertCropWithinPhotoBounds(current.assignedPhotoId, current.cropSettings);
   }
 
-  const assignmentChanged = payload.assignedPhotoId !== undefined && payload.assignedPhotoId !== previousPhotoId;
+  const assignmentChanged =
+    payload.assignedPhotoId !== undefined && payload.assignedPhotoId !== previousPhotoId;
+
   const cropChanged =
-    payload.cropSettings !== undefined && JSON.stringify(previousCropSettings) !== JSON.stringify(current.cropSettings ?? null);
+    payload.cropSettings !== undefined &&
+    JSON.stringify(previousCropSettings) !== JSON.stringify(current.cropSettings ?? null);
+
   const needsReconversion =
     current.assignedPhotoId !== null &&
-    (assignmentChanged || cropChanged || payload.resolution !== undefined || payload.supportedColors !== undefined || !current.convertedPhotoPath);
+    (assignmentChanged ||
+      cropChanged ||
+      payload.resolution !== undefined ||
+  payload.colorMode !== undefined ||
+      !current.convertedPhotoPath);
 
   await syncConvertedPhoto(current, {
     assignmentChanged,
     previousConvertedPath,
-    needsReconversion,
-    cropChanged
+    needsReconversion
   });
 
   frames[index] = current;
@@ -228,7 +242,7 @@ async function updateFrame(id, payload) {
   return withDerivedFields(current);
 }
 
-async function deleteFrame(id) {
+export async function deleteFrame(id: string): Promise<void> {
   const frames = await frameRepository.getAll();
   const next = frames.filter((item) => item.id !== id);
 
@@ -244,7 +258,7 @@ async function deleteFrame(id) {
   await frameRepository.saveAll(next);
 }
 
-function resolveConvertedPhotoPath(convertedPhotoPath) {
+function resolveConvertedPhotoPath(convertedPhotoPath: string | null): string | null {
   if (!convertedPhotoPath) {
     return null;
   }
@@ -254,7 +268,7 @@ function resolveConvertedPhotoPath(convertedPhotoPath) {
   return path.resolve(paths.assetsDir, convertedPhotoPath);
 }
 
-async function getFramePhotoPathByName(name) {
+export async function getFramePhotoPathByName(name: string): Promise<string> {
   const frames = await frameRepository.getAll();
   const normalized = name.trim().toLowerCase();
   const frame = frames.find((item) => item.name && item.name.trim().toLowerCase() === normalized);
@@ -278,7 +292,13 @@ async function getFramePhotoPathByName(name) {
   return absolutePath;
 }
 
-async function syncConvertedPhoto(frame, options = {}) {
+interface SyncOptions {
+  assignmentChanged?: boolean;
+  previousConvertedPath?: string | null;
+  needsReconversion?: boolean;
+}
+
+async function syncConvertedPhoto(frame: Frame, options: SyncOptions = {}): Promise<void> {
   const {
     assignmentChanged = false,
     previousConvertedPath = null,
@@ -297,26 +317,7 @@ async function syncConvertedPhoto(frame, options = {}) {
   const cropSettings = frame.cropSettings ? { ...frame.cropSettings } : null;
 
   if (cropSettings) {
-    let photoWidth;
-    let photoHeight;
-
-    try {
-      const originalPath = photoService.resolveOriginalPath(photo);
-      const dimensions = sizeOf(originalPath);
-      photoWidth = Number.isFinite(dimensions.width) ? dimensions.width : null;
-      photoHeight = Number.isFinite(dimensions.height) ? dimensions.height : null;
-    } catch (error) {
-      throw new AppError('Unable to determine photo dimensions for cropping', 400);
-    }
-
-    if (photoWidth === null || photoHeight === null) {
-      throw new AppError('Unable to determine photo dimensions for cropping', 400);
-    }
-
-    const { x, y, width, height } = cropSettings;
-    if (x + width > photoWidth || y + height > photoHeight) {
-      throw new AppError('Crop area exceeds photo bounds', 400);
-    }
+    await assertCropWithinPhotoBounds(photo.id, cropSettings);
   }
 
   const expectedPath = buildTargetRelativePath(frame.id, frame.assignedPhotoId);
@@ -333,11 +334,27 @@ async function syncConvertedPhoto(frame, options = {}) {
   }
 }
 
-module.exports = {
-  listFrames,
-  getFrameById,
-  createFrame,
-  updateFrame,
-  deleteFrame,
-  getFramePhotoPathByName
-};
+async function assertCropWithinPhotoBounds(photoId: string, cropSettings: CropSettings): Promise<void> {
+  const photo = await photoService.getRawPhotoById(photoId);
+  const originalPath = photoService.resolveOriginalPath(photo);
+
+  let photoWidth: number | null = null;
+  let photoHeight: number | null = null;
+
+  try {
+    const dimensions = sizeOf(originalPath);
+    photoWidth = typeof dimensions.width === 'number' ? dimensions.width : null;
+    photoHeight = typeof dimensions.height === 'number' ? dimensions.height : null;
+  } catch (error) {
+    throw new AppError('Unable to determine photo dimensions for cropping', 400);
+  }
+
+  if (photoWidth === null || photoHeight === null) {
+    throw new AppError('Unable to determine photo dimensions for cropping', 400);
+  }
+
+  const { x, y, width, height } = cropSettings;
+  if (x + width > photoWidth || y + height > photoHeight) {
+    throw new AppError('Crop area exceeds photo bounds', 400);
+  }
+}

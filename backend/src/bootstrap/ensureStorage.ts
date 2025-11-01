@@ -1,16 +1,14 @@
-'use strict';
+import fs from 'fs';
+import path from 'path';
+import { paths } from '../config';
 
-const fs = require('fs');
-const path = require('path');
-const { paths } = require('../config');
-
-function ensureDirectory(dirPath) {
+function ensureDirectory(dirPath: string): void {
   if (!fs.existsSync(dirPath)) {
     fs.mkdirSync(dirPath, { recursive: true });
   }
 }
 
-function ensureJsonFile(filePath, defaultContent) {
+function ensureJsonFile(filePath: string, defaultContent: string): void {
   if (!fs.existsSync(filePath)) {
     const dir = path.dirname(filePath);
     ensureDirectory(dir);
@@ -18,14 +16,10 @@ function ensureJsonFile(filePath, defaultContent) {
   }
 }
 
-function ensureStorage() {
+export function ensureStorage(): void {
   ensureDirectory(paths.dataDir);
   ensureDirectory(paths.originalAssetsDir);
   ensureDirectory(paths.convertedAssetsDir);
   ensureJsonFile(paths.framesFile, '[]');
   ensureJsonFile(paths.photosFile, '[]');
 }
-
-module.exports = {
-  ensureStorage
-};

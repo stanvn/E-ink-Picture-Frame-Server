@@ -29,6 +29,7 @@ import AssignPhotoDialog from '../components/AssignPhotoDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import CropperDialog from '../components/CropperDialog';
 import { useNotifications } from '../providers/NotificationProvider';
+import { getColorModeLabel } from '../constants/colorModes';
 
 function MetadataRow({ label, value }) {
   return (
@@ -88,14 +89,11 @@ export default function FrameDetailPage() {
   const hasAssignment = Boolean(frame?.assignedPhotoId);
   const isPhotosLoading = photosQuery.isLoading;
   const canAdjustCrop = hasAssignment && Boolean(assignedPhoto) && !isPhotosLoading;
-  const supportedColorsLabel = useMemo(() => {
+  const colorModeLabel = useMemo(() => {
     if (!frame) {
       return '';
     }
-    if (Array.isArray(frame.supportedColors) && frame.supportedColors.length > 0) {
-      return frame.supportedColors.join(', ');
-    }
-    return 'Not specified';
+    return getColorModeLabel(frame.colorMode);
   }, [frame]);
 
   if (frameQuery.isLoading) {
@@ -173,7 +171,7 @@ export default function FrameDetailPage() {
               <Stack spacing={2}>
                 <Typography variant="h6">Frame metadata</Typography>
                 <MetadataRow label="Resolution" value={`${frame.resolution.width} × ${frame.resolution.height}`} />
-                <MetadataRow label="Supported colors" value={supportedColorsLabel} />
+                <MetadataRow label="Color mode" value={colorModeLabel} />
                 <MetadataRow label="Description" value={frame.description ?? 'Not provided'} />
                 <MetadataRow
                   label="Photo assigned"

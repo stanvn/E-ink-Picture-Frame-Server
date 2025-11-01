@@ -32,6 +32,7 @@ import { PageHeader } from '../components/PageHeader';
 import FrameFormDialog from '../components/FrameFormDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useNotifications } from '../providers/NotificationProvider';
+import { getColorModeLabel } from '../constants/colorModes';
 
 function FramesTable({ frames, onView, onEdit, onDelete, disabledFrameId }) {
   return (
@@ -79,10 +80,8 @@ function FramesTable({ frames, onView, onEdit, onDelete, disabledFrameId }) {
                 </TableCell>
                 <TableCell>
                   <Stack direction="row" spacing={0.5} flexWrap="wrap">
-                    {frame.supportedColors?.length ? (
-                      frame.supportedColors.map((color) => (
-                        <Chip key={color} label={color} size="small" />
-                      ))
+                    {frame.colorMode ? (
+                      <Chip label={getColorModeLabel(frame.colorMode)} size="small" />
                     ) : (
                       <Typography variant="body2" color="text.secondary">
                         Not specified
@@ -151,7 +150,7 @@ FramesTable.propTypes = {
         width: PropTypes.number,
         height: PropTypes.number
       }),
-      supportedColors: PropTypes.arrayOf(PropTypes.string),
+      colorMode: PropTypes.string,
       assignedPhotoId: PropTypes.string,
       hasConvertedPhoto: PropTypes.bool,
       cropSettings: PropTypes.shape({

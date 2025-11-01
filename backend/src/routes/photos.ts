@@ -1,17 +1,15 @@
-'use strict';
-
-const express = require('express');
-const multer = require('multer');
-const { randomUUID } = require('crypto');
-const mime = require('mime-types');
-const photoController = require('../controllers/photoController');
-const { paths } = require('../config');
+import { Router } from 'express';
+import multer from 'multer';
+import { randomUUID } from 'crypto';
+import mime from 'mime-types';
+import * as photoController from '../controllers/photoController';
+import { paths } from '../config';
 
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
+  destination: (_req, _file, cb) => {
     cb(null, paths.originalAssetsDir);
   },
-  filename: (req, file, cb) => {
+  filename: (_req, file, cb) => {
     const extension = mime.extension(file.mimetype) || 'bin';
     const filename = `${Date.now()}-${randomUUID()}.${extension}`;
     cb(null, filename);
@@ -21,11 +19,11 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   limits: {
-    fileSize: 25 * 1024 * 1024 // 25MB limit
+    fileSize: 25 * 1024 * 1024
   }
 });
 
-const router = express.Router();
+const router = Router();
 
 router.get('/', photoController.listPhotos);
 router.post('/', upload.single('file'), photoController.uploadPhoto);
@@ -33,4 +31,4 @@ router.get('/:id', photoController.getPhoto);
 router.delete('/:id', photoController.deletePhoto);
 router.get('/:id/original', photoController.downloadOriginal);
 
-module.exports = router;
+export default router;

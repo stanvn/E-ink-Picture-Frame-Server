@@ -1,8 +1,6 @@
-'use strict';
-
-const createApp = require('./app');
-const { env } = require('./config');
-const { ensureStorage } = require('./bootstrap/ensureStorage');
+import createApp from './app';
+import { env } from './config';
+import { ensureStorage } from './bootstrap/ensureStorage';
 
 ensureStorage();
 
